@@ -5,7 +5,7 @@
  * domain-specific decomposition rules for better task breakdown.
  */
 
-import type { Task, AgentName, Priority } from "../../types.ts";
+import type { Task, AgentName, Priority } from "../../../types.ts";
 import { v4 as uuidv4 } from "uuid";
 
 // ─── Domain Keywords ──────────────────────────────────────────────────────────

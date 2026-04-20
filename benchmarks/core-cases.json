@@ -1,0 +1,29 @@
+[
+  {
+    "id": "rag-enterprise-001",
+    "topic": "RAG optimization for enterprise QA systems",
+    "keywords": ["retrieval", "reranking", "chunking"],
+    "expectedSignals": ["retrieval", "chunking", "reranking", "latency", "precision"],
+    "forbiddenPatterns": ["important", "useful", "beneficial without qualification"],
+    "difficulty": "medium",
+    "notes": "Expect multiple synthesis opportunities and at least one practical gap."
+  },
+  {
+    "id": "contradiction-ml-001",
+    "topic": "Do larger context windows always improve factual QA in long-context LLMs?",
+    "keywords": ["long context", "factuality", "retrieval augmentation"],
+    "expectedSignals": ["contradiction", "boundary condition", "evaluation setup"],
+    "forbiddenPatterns": ["always", "universally"],
+    "difficulty": "hard",
+    "notes": "Should surface tradeoffs rather than one-sided claims."
+  },
+  {
+    "id": "sparse-topic-001",
+    "topic": "AI applications in geothermal mineral exploration",
+    "keywords": ["geothermal", "mineral exploration", "machine learning"],
+    "expectedSignals": ["sparse evidence", "gap", "cross-domain"],
+    "forbiddenPatterns": ["high confidence from one source"],
+    "difficulty": "hard",
+    "notes": "Useful for fallback and sparse-source behavior."
+  }
+]

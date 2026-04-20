@@ -9,7 +9,7 @@
  */
 
 import { v4 as uuidv4 } from "uuid";
-import { claudeChat } from "../agents/lib/claude.ts";
+import { agentChat } from "../agents/lib/claude.ts";
 import { config } from "../config.ts";
 import {
   upsertGraphNode,
@@ -141,7 +141,7 @@ export async function extractGraphEntities(
   }).join("\n\n");
 
   try {
-    const response = await claudeChat(
+    const response = await agentChat(
       [{ role: "user", content: EXTRACT_ENTITIES_PROMPT.replace("{findings}", findingsText) }],
       undefined,
       config.models.research,

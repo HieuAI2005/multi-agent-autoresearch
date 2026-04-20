@@ -1,11 +1,12 @@
 /**
- * Claude API Client — DEPRECATED in favor of ./llm/client.ts
+ * Agent chat helper for agent-facing LLM calls.
  *
  * Kept for backward compatibility. New code should use:
  *   import { llm } from "../../llm/client.ts";
  *   const response = await llm.chat(messages, { provider: 'anthropic', model: 'claude-opus-4-6' });
  *
- * This file wraps the unified client for existing agents.
+ * This file wraps the unified client and routes through the configured
+ * provider for the 7-agent pipeline.
  */
 
 import { llm } from "../../llm/client.ts";
@@ -16,7 +17,7 @@ export interface ClaudeMessage {
   content: string;
 }
 
-export async function claudeChat(
+export async function agentChat(
   messages: ClaudeMessage[],
   system?: string,
   model?: string,
@@ -25,7 +26,7 @@ export async function claudeChat(
   const resolvedModel = model ?? config.models.research;
 
   const response = await llm.chat(messages, {
-    provider: "kyma",
+    provider: config.agentProvider,
     model: resolvedModel,
     system,
     maxTokens,
@@ -33,3 +34,5 @@ export async function claudeChat(
 
   return response;
 }
+
+export const claudeChat = agentChat;

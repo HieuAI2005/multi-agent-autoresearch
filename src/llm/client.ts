@@ -398,7 +398,8 @@ async function chatOpenAI(
     timeout?: number;
   },
 ): Promise<LLMResponse> {
-  const apiKey = config.openaiApiKey || config.anthropicApiKey;
+  const apiKey = config.openaiApiKey;
+  if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
   const baseUrl = config.openaiBaseUrl || "https://api.openai.com/v1";
   const base = baseUrl.replace(/\/$/, "");
 

@@ -13,7 +13,7 @@
 
 import * as readline from "readline";
 import chalk, { type ChalkInstance } from "chalk";
-import { printMiniLogo } from "./logo.ts";
+import { printLogo, printMiniLogo } from "./logo.ts";
 import type { AgentEvent } from "../hub/events.ts";
 
 // ─── Env / base URL ───────────────────────────────────────────────────────────
@@ -114,6 +114,54 @@ interface SlashCommand {
   run: (args: string, repl: ChatREPL) => Promise<void>;
 }
 
+function commandDisplayName(cmd: SlashCommand): string {
+  if (cmd.name === "research") return "/research <topic>";
+  if (cmd.name === "kb") return "/kb <query>";
+  return `/${cmd.name}`;
+}
+
+function formatCommandAliases(cmd: SlashCommand): string {
+  if (cmd.aliases.length === 0) return "";
+  return `Aliases: ${cmd.aliases.map((alias) => `/${alias}`).join(", ")}`;
+}
+
+function findCommandSuggestions(input: string, commands: SlashCommand[]): SlashCommand[] {
+  const key = input.trim().replace(/^\//, "").toLowerCase();
+  if (!key) return commands.slice(0, 4);
+
+  return commands
+    .map((cmd) => {
+      const names = [cmd.name, ...cmd.aliases];
+      const score = Math.min(...names.map((name) => {
+        if (name.startsWith(key) || key.startsWith(name)) return 0;
+        if (name.includes(key) || key.includes(name)) return 1;
+        return levenshtein(key, name);
+      }));
+      return { cmd, score };
+    })
+    .filter(({ score }) => score <= 3)
+    .sort((a, b) => a.score - b.score || a.cmd.name.localeCompare(b.cmd.name))
+    .slice(0, 4)
+    .map(({ cmd }) => cmd);
+}
+
+function levenshtein(a: string, b: string): number {
+  const dp = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+  for (let i = 0; i <= a.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost,
+      );
+    }
+  }
+  return dp[a.length][b.length];
+}
+
 function buildSlashCommands(repl: ChatREPL): SlashCommand[] {
   return [
     {
@@ -178,7 +226,7 @@ function buildSlashCommands(repl: ChatREPL): SlashCommand[] {
       description: "Exit the chat REPL",
       aliases: ["quit", "q"],
       run: async () => {
-        console.log(chalk.gray("\n  Goodbye! Run `autoresearch research <topic>` to continue.\n"));
+        console.log(chalk.gray("\n  Goodbye! Run `orin chat` or `autoresearch research <topic>` to continue.\n"));
         process.exit(0);
       },
     },
@@ -476,6 +524,10 @@ class StreamingRenderer {
 
 // ─── Main Chat REPL ────────────────────────────────────────────────────────────
 
+interface StartChatOptions {
+  compact?: boolean;
+}
+
 export class ChatREPL {
   private rl!: readline.Interface;
   private running = false;
@@ -488,8 +540,10 @@ export class ChatREPL {
   private historyIndex = -1;
   private prompt = " ";
   private inputBuffer = "";
+  private compact: boolean;
 
-  constructor() {
+  constructor(opts?: StartChatOptions) {
+    this.compact = opts?.compact ?? true;
     this.slashCommands = buildSlashCommands(this);
     this.setupSignals();
   }
@@ -635,22 +689,38 @@ export class ChatREPL {
     this.historyIndex = -1;
   }
 
+  private printCommandSuggestions(input = "") {
+    const suggestions = findCommandSuggestions(input, this.slashCommands);
+    if (suggestions.length === 0) {
+      console.log(chalk.gray("  Try /help to see all available commands.\n"));
+      return;
+    }
+
+    console.log(chalk.gray("  Available commands:"));
+    for (const cmd of suggestions) {
+      const display = commandDisplayName(cmd).padEnd(18);
+      const aliasText = formatCommandAliases(cmd);
+      const suffix = aliasText ? chalk.gray(`  ${aliasText}`) : "";
+      console.log(`  ${chalk.white(display)} ${chalk.gray(cmd.description)}${suffix}`);
+    }
+    console.log();
+  }
+
   printHelp() {
     clearLine();
+    const displayWidth = Math.max(...this.slashCommands.map((cmd) => commandDisplayName(cmd).length)) + 2;
     console.log();
     console.log(chalk.cyan.bold("  ORIN Chat — Commands"));
     console.log(chalk.gray("  ─".repeat(50)));
-    const W = Math.min(terminalWidth(), 60);
-    const pad = (s: string, n: number) => s.padEnd(n);
-    console.log(`  ${chalk.white("/research <topic>")}   Start a deep research session`);
-    console.log(`  ${chalk.white("/stats")}               Knowledge Hub statistics`);
-    console.log(`  ${chalk.white("/kb <query>")}           Search the knowledge base`);
-    console.log(`  ${chalk.white("/sessions")}             List recent sessions`);
-    console.log(`  ${chalk.white("/clear")}               Clear chat history`);
-    console.log(`  ${chalk.white("/help")}                Show this help`);
-    console.log(`  ${chalk.white("/exit")}                Exit ORIN`);
+    for (const cmd of this.slashCommands) {
+      const display = commandDisplayName(cmd).padEnd(displayWidth);
+      const aliasText = formatCommandAliases(cmd);
+      const suffix = aliasText ? chalk.gray(`  ${aliasText}`) : "";
+      console.log(`  ${chalk.white(display)} ${chalk.gray(cmd.description)}${suffix}`);
+    }
     console.log();
-    console.log(chalk.gray("  Or just type a question — I'll route it automatically.\n"));
+    console.log(chalk.gray("  Type a topic directly to start research, or use /research for explicit command mode."));
+    console.log(chalk.gray("  Tip: enter `/` to see the most useful slash commands.\n"));
   }
 
   // ── Stream session events ────────────────────────────────────────────────────
@@ -788,16 +858,19 @@ export class ChatREPL {
 
   async start() {
     // Greeting
-    printMiniLogo();
-
-    const W = Math.min(terminalWidth(), 60);
-    console.log(chalk.gray("─".repeat(W)));
-    console.log();
-    console.log(`  ${chalk.cyan.bold("ORIN")} ${chalk.gray("·")} Multi-Agent Research Engine`);
-    console.log(`  ${chalk.gray("Type /help for commands, or just ask a question.")}`);
-    console.log();
-    console.log(chalk.gray("─".repeat(W)));
-    console.log();
+    if (this.compact) {
+      printMiniLogo();
+      console.log(chalk.gray("  Type a topic directly to start research. Use /help or just `/` for commands.\n"));
+    } else {
+      printLogo();
+      const W = Math.min(terminalWidth(), 72);
+      console.log(chalk.gray("  " + "─".repeat(W)));
+      console.log(`  ${chalk.white("Research papers, compare approaches, inspect saved sessions, or explore the knowledge base.")}`);
+      console.log(`  ${chalk.gray("Examples: RAG chunking strategies  ·  compare LangGraph vs CrewAI  ·  recent agent benchmarks")}`);
+      console.log(`  ${chalk.gray("Quick start: type a topic  ·  /research <topic>  ·  /sessions  ·  /help  ·  /")}`);
+      console.log(chalk.gray("  " + "─".repeat(W)));
+      console.log();
+    }
 
     this.running = true;
 
@@ -815,7 +888,7 @@ export class ChatREPL {
     this.rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
-      prompt: chalk.cyan("  orin > "),
+      prompt: chalk.cyan.bold("  > "),
       completer: (line: string) => {
         const hits = completions.filter((c) => c.startsWith(line.toLowerCase()));
         return [hits.length ? hits : completions, line];
@@ -858,6 +931,12 @@ export class ChatREPL {
 
     // Handle slash commands
     if (line.startsWith("/")) {
+      if (line === "/") {
+        this.printCommandSuggestions();
+        this.promptUser();
+        return;
+      }
+
       const [cmdName, ...argParts] = line.slice(1).split(/\s+/);
       const args = argParts.join(" ");
       const matched = this.slashCommands.find(
@@ -866,9 +945,8 @@ export class ChatREPL {
       if (matched) {
         await matched.run(args, this);
       } else {
-        console.log(
-          chalk.yellow(`  Unknown command: /${cmdName}. Type /help for available commands.\n`),
-        );
+        console.log(chalk.yellow(`  Unknown command: /${cmdName}`));
+        this.printCommandSuggestions(cmdName);
       }
       this.promptUser();
       return;
@@ -880,30 +958,18 @@ export class ChatREPL {
   }
 
   private async handlePlainInput(input: string) {
-    const lower = input.toLowerCase();
-    const researchTriggers = [
-      "research", "find", "analyze", "investigate", "study",
-      "explore", "look up", "search for", "what is", "how does",
-      "explain", "compare", "difference between", "rag", "llm",
-      "ai ", "agent", "model",
-    ];
-
-    if (researchTriggers.some((t) => lower.includes(t))) {
-      console.log(
-        chalk.cyan("  I&apos;ll start a research session on that. Use ") +
-        chalk.white("/research ") +
-        chalk.cyan("to refine the topic.\n"),
-      );
-      await this.runResearch(input);
-    } else {
-      this.printWelcome();
-    }
+    console.log(
+      chalk.cyan("  Starting research for: ") +
+      chalk.white(`"${input}"`) +
+      chalk.cyan("\n"),
+    );
+    await this.runResearch(input);
   }
 
   private printWelcome() {
     const W = Math.min(terminalWidth(), 60);
     console.log(chalk.gray("─".repeat(W)));
-    console.log(`  I'm a research assistant. Try:`);
+    console.log(`  ORIN is ready. Try one of these:`);
     console.log(`  ${chalk.cyan("/research <topic>")}  Start deep research`);
     console.log(`  ${chalk.cyan("/stats")}              Check Knowledge Hub`);
     console.log(`  ${chalk.cyan("/kb <query>")}          Search stored findings`);
@@ -914,7 +980,7 @@ export class ChatREPL {
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 
-export async function startChat(): Promise<void> {
-  const repl = new ChatREPL();
+export async function startChat(opts?: StartChatOptions): Promise<void> {
+  const repl = new ChatREPL(opts);
   await repl.start();
 }

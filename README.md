@@ -72,16 +72,16 @@ ORIN là một **multi-agent research engine** với 7 agents hoạt động ph�
 ### Ba giao diện sử dụng
 
 ```
-┌────────────────────────────────────────────────────────────────┐
-│                         ORIN                                   │
+┌─────────────────────────────────────────────────────────────┐
+│                         ORIN                                │
 ├──────────────────┬─────────────────────┬────────────────────┤
-│  🌐 Web Chatbot   │   ⌨️  orin chat     │  💻  orin research │
-│  localhost:3000   │   Interactive REPL  │  CLI pipeline      │
+│  🌐 Web Chatbot  │   ⌨️  orin chat     │  💻  orin research │
+│  localhost:3000  │   Interactive REPL  │  CLI pipeline      │
 ├──────────────────┼─────────────────────┼────────────────────┤
 │  Dark terminal   │  Claude CLI-style   │  Real-time stream  │
-│  Command palette  │  /research /stats   │  Colored agents    │
-│  Session sidebar   │  Agent cards live   │  Progress bars     │
-│  SSE live events  │  Tab-complete ↑↓     │  Multiple formats  │
+│  Command palette │  /research /stats   │  Colored agents    │
+│  Session sidebar │  Agent cards live   │  Progress bars     │
+│  SSE live events │  Tab-complete ↑↓    │  Multiple formats  │
 └──────────────────┴─────────────────────┴────────────────────┘
 ```
 
@@ -136,8 +136,8 @@ Knowledge Hub (pgvector) ──→ Final Output
 ### 2.2 Knowledge Hub
 
 ```
-PostgreSQL + pgvector  │  Redis              │  SSE Events
-──────────────────────┼────────────────────┼────────────────────
+PostgreSQL + pgvector │  Redis              │  SSE Events
+──────────────────────┼─────────────────────┼────────────────────
 • Findings (vector)   │  • Session state    │  Real-time agents
 • Insights            │  • Job queue        │  Progress updates
 • Sessions            │  • Cache            │  Live insights
@@ -265,26 +265,14 @@ curl http://localhost:3001/api/hub/stats
 orin
 ```
 
-```
-  ┌────────────────────────────────────────┐
-  │  ORIN         Multi-Agent Research   │
-  └────────────────────────────────────────┘
+![ORIN CLI REPL](./assets/images/orin-cli-repl.svg)
 
-  orin > /research RAG optimization techniques
-  ⚡ orchestrator  starting pipeline
-  🔍 researcher   searching web for sources
-  🔍 Source: Self-RAG: Learning to Retrieve...
-  🧠 reasoner     generating insights
-  ✅ research complete!  5 findings, 8 insights
+![ORIN CLI Research In Progress](./assets/images/orin-cli-researching.svg)
 
-  orin > /stats
-  📊 Knowledge Hub Stats
-  ──────────────────────────────
-  Findings:     1,247
-  Insights:       834
-  Graph nodes:  2,391
-
-  orin > /exit
+```text
+> RAG chunking strategies
+Starting research for: "RAG chunking strategies"
+🔬 Starting research: "RAG chunking strategies"
 ```
 
 **Commands trong REPL:**
@@ -299,19 +287,19 @@ orin
 | `/help` | Hiển thị tất cả commands |
 | `/exit` | Thoát REPL |
 
-> Tab-completion cho tất cả commands, ↑↓ để duyệt history.
+> Type thẳng topic để chạy research ngay. Gõ `/` để ORIN suggest các slash commands phù hợp, Tab để complete command, và ↑↓ để duyệt history.
 
 ### 4.2 Research CLI (`autoresearch research`)
 
 ```bash
 # Research cơ bản
-orin research "RAG optimization techniques"
+autoresearch research "RAG optimization techniques"
 
 # Với keywords
-orin research "LLM fine-tuning" -k "rag,retrieval,chunking"
+autoresearch research "LLM fine-tuning" -k "rag,retrieval,chunking"
 
 # Với real-time streaming (xem agents hoạt động)
-orin research "RAG optimization" --stream
+autoresearch research "RAG optimization" --stream
 
 # Watch một session đang chạy
 autoresearch watch <sessionId>
@@ -445,24 +433,27 @@ curl http://localhost:3001/api/hub/stats
 ### .env
 
 ```env
-# ─── Kyma AI (mặc định — Anthropic-compatible) ─────────────────
+# Điền ít nhất 1 provider key để chạy research
 KYMA_API_KEY=your-kyma-key-here
-KYMA_BASE_URL=https://kymaapi.com/v1
+ANTHROPIC_API_KEY=
+OPENAI_API_KEY=
+GROQ_API_KEY=
 
-# ─── Tavily (web search — recommended) ────────────────────────
-TAVILY_API_KEY=your-tavily-key
+# Search provider để có grounded sources
+TAVILY_API_KEY=tvly-...
 
-# ─── PostgreSQL ───────────────────────────────────────────────
-POSTGRES_PASSWORD=your_password
-# PORT mặc định: 5434 (local docker)
+# Local dev defaults
+DATABASE_URL=postgresql://postgres:ar_password_2026@localhost:5434/autoresearch
+POSTGRES_PASSWORD=ar_password_2026
+REDIS_URL=redis://:ar_redis_2026@localhost:6380
+API_BASE=http://localhost:3001
 
-# ─── Redis ────────────────────────────────────────────────────
-REDIS_URL=redis://:password@localhost:6380
-
-# ─── Server ──────────────────────────────────────────────────
+# Server
 PORT=3001
 NODE_ENV=development
 ```
+
+Template đầy đủ hơn có sẵn trong [`.env.example`](/home/ubuntu/Project/autoresearch/.env.example).
 
 > **Không share `.env` lên GitHub.** File `.env.example` chứa template có thể push.
 

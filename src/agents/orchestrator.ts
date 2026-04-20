@@ -13,9 +13,9 @@
  */
 
 import { v4 as uuidv4 } from "uuid";
-import { claudeChat } from "./lib/claude.ts";
+import { agentChat } from "./lib/claude.ts";
 import { config } from "../config.ts";
-import { research, summarizeForReasoning } from "./researcher.ts";
+import { research } from "./researcher.ts";
 import { generateDeepInsights } from "./reasoner.ts";
 import {
   archiveFinding,
@@ -41,6 +41,8 @@ import {
   emitInsight,
 } from "../hub/events.ts";
 import { reviewInsights } from "./reviewer.ts";
+import type { PipelineTelemetry } from "../evals/telemetry.ts";
+import { startPhase, completePhase } from "../evals/telemetry.ts";
 import type {
   Task,
   Finding,
@@ -75,6 +77,7 @@ export async function runResearchPipeline(
   duration: number;
   reusedFromKnowledgeHub: Finding[];
   graphStats: { nodes: number; edges: number; concepts: number; methods: number; datasets: number };
+  telemetry: PipelineTelemetry;
 }> {
   const id = sessionId ?? uuidv4();
   const startedAt = Date.now();
@@ -89,6 +92,11 @@ export async function runResearchPipeline(
     findings: [],
     status: "initialized",
     startedAt: new Date().toISOString(),
+  };
+
+  const telemetry: PipelineTelemetry = {
+    startedAt: new Date().toISOString(),
+    phases: [],
   };
 
   // Register agent heartbeat
@@ -113,6 +121,7 @@ export async function runResearchPipeline(
     // ─── Phase 2: Research — PARALLEL execution ───────────────────────────────
     console.log(`[Orchestrator] Phase 2: Research (parallel: researcher + analyst + graph)`);
     state.status = "researching";
+    startPhase(telemetry.phases, "research", { topic, reusedFindings: reusedFindings.length });
     emitPhase(id, "research", "running", 0);
 
     const researchTask = createTask("Research", topic, "researcher", 1);
@@ -195,11 +204,17 @@ export async function runResearchPipeline(
     console.log(`[Orchestrator] Found ${sources.length} sources`);
     researchTask.status = "completed";
     researchTask.output = `Found ${sources.length} findings`;
+    completePhase(telemetry.phases, "research", "completed", {
+      findings: sources.length,
+      reusedFindings: reusedFindings.length,
+      durationMsMeasured: Date.now() - researchStartTime,
+    });
     emitPhase(id, "research", "completed", 100);
 
     // ─── Phase 3: Reasoning — PARALLEL with Writer ───────────────────────────
     console.log(`[Orchestrator] Phase 3: Reasoning + Writing (parallel)`);
     state.status = "reasoning";
+    startPhase(telemetry.phases, "reasoning", { findings: sources.length });
     emitPhase(id, "reasoning", "running", 0);
 
     const reasoningTask = createTask("Deep Insights", topic, "reasoner", 1);
@@ -252,6 +267,10 @@ export async function runResearchPipeline(
     state.insights = insights;
 
     await saveOutput("reasoner", id, "insight", JSON.stringify(insights), insights.insights.length > 0 ? 0.85 : 0.5);
+    completePhase(telemetry.phases, "reasoning", "completed", {
+      insights: insights.insights.length,
+      knowledgeGaps: insights.knowledgeGaps.length,
+    });
     console.log(`[Orchestrator] Generated ${insights.insights.length} insights`);
     reasoningTask.status = "completed";
     reasoningTask.output = `${insights.insights.length} deep insights + ${insights.knowledgeGaps.length} gaps`;
@@ -259,6 +278,7 @@ export async function runResearchPipeline(
     // ─── Phase 4: Review ────────────────────────────────────────────────────
     console.log(`[Orchestrator] Phase 4: Reviewer Agent verifying insights quality...`);
     state.status = "reviewing";
+    startPhase(telemetry.phases, "review", { findings: allFindings.length, insights: insights.insights.length });
     emitAgentStart(id, "reviewer", "Verify insights quality");
 
     const reviewResult = await reviewInsights(insights, allFindings);
@@ -272,6 +292,12 @@ export async function runResearchPipeline(
 
     // Attach review feedback to session
     await saveOutput("reviewer", id, "feedback", JSON.stringify(reviewResult), reviewResult.score / 100);
+    completePhase(telemetry.phases, "review", "completed", {
+      score: reviewResult.score,
+      approved: reviewResult.approved,
+      issues: reviewResult.issues.length,
+      verifiedInsights: verifiedInsights.length,
+    });
 
     state.insights = { ...insights, insights: verifiedInsights };
     emitAgentComplete(id, "reviewer", `Review: ${reviewResult.score}/100 | ${reviewResult.issues.length} issues found`);
@@ -287,6 +313,9 @@ export async function runResearchPipeline(
     emitAgentComplete(id, "orchestrator", "Research pipeline complete");
 
     const duration = Date.now() - startedAt;
+    telemetry.completedAt = new Date().toISOString();
+    telemetry.totalDurationMs = duration;
+    await saveOutput("orchestrator", id, "result", JSON.stringify({ telemetry }), 1);
     console.log(`[Orchestrator] ✅ Completed in ${(duration / 1000).toFixed(1)}s`);
 
     // Compute graph stats from graphResult (may be null if graph building failed)
@@ -305,10 +334,20 @@ export async function runResearchPipeline(
         methods: gr?.stats?.methods ?? 0,
         datasets: gr?.stats?.datasets ?? 0,
       },
+      telemetry,
     };
   } catch (e) {
     state.status = "failed";
+    const currentPhase = [...telemetry.phases].reverse().find((phase) => phase.status === "running");
+    if (currentPhase) {
+      completePhase(telemetry.phases, currentPhase.phase, "failed", {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+    telemetry.completedAt = new Date().toISOString();
+    telemetry.totalDurationMs = Date.now() - startedAt;
     console.error(`[Orchestrator] ❌ Failed:`, e);
+    await saveOutput("orchestrator", id, "result", JSON.stringify({ telemetry, error: e instanceof Error ? e.message : String(e) }), 0);
     await agentHeartbeat("orchestrator", "error");
     await agentHeartbeat("researcher", "idle");
     await agentHeartbeat("reasoner", "idle");
@@ -319,43 +358,57 @@ export async function runResearchPipeline(
 // ─── Task Decomposition ───────────────────────────────────────────────────────
 
 export async function decomposeTask(topic: string): Promise<Task[]> {
-  const response = await claudeChat(
+  // Import skill dynamically to avoid circular deps
+  const { generateDomainSubtasks } = await import("./skills/orchestrator/decomposition.ts");
+
+  const { domain, domainInfo, subtasks } = generateDomainSubtasks(topic);
+
+  console.log(`[Orchestrator] Domain detected: ${domain} (${domainInfo.name})`);
+  console.log(`[Orchestrator] Special considerations: ${domainInfo.specialConsiderations.slice(0, 2).join("; ")}`);
+
+  // Enhance with LLM for topic-specific refinement
+  const response = await agentChat(
     [{
       role: "user",
-      content: `Phân tích research topic sau và break down thành 3-5 subtasks cụ thể để thực thi.
+      content: `Phân tích research topic sau và refine subtasks cho phù hợp.
 
 TOPIC: ${topic}
+DETECTED DOMAIN: ${domain}
 
-Mỗi subtask cần có:
-1. title: tên ngắn gọn
-2. description: mô tả cụ thể cần research gì
-3. type: "research" | "analysis" | "implementation" | "writing"
-4. priority: 1 (cao) đến 3 (thấp)
-5. WHY: tại sao subtask này cần thiết
+DEFAULT SUBTASKS cho domain này:
+${domainInfo.specialConsiderations.map((s, i) => `${i + 1}. ${s}`).join("\n")}
 
-Trả về JSON array các subtasks.`,
+Hãy:
+1. Confirm hoặc điều chỉnh subtasks cho phù hợp với topic cụ thể
+2. Thêm bất kỳ subtask nào đặc biệt cho topic này
+3. Reorder theo priority hợp lý
+
+Trả về JSON array với items có: title, description, type, priority (1=cao, 3=thấp). Giữ cùng format như input.`,
     }],
-    "Bạn là Senior Research Project Manager. Break down research topics thành các subtasks cụ thể, có thể thực thi được.",
+    `Bạn là Senior Research Project Manager. Chuyên về ${domainInfo.name}. Refine subtasks cho phù hợp.`,
     config.models.orchestrator,
-    1024,
+    2048,
   );
 
   try {
     const match = response.content.match(/\[[\s\S]*\]/);
     if (match) {
       const parsed = JSON.parse(match[0]);
-      if (Array.isArray(parsed)) {
-        return parsed.map((t: any, i: number) => createTask(
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.slice(0, 7).map((t: any, i: number) => createTask(
           t.title ?? `Subtask ${i + 1}`,
           t.description ?? "",
           determineAgentType(t.type ?? "research"),
-          t.priority ?? 2,
+          (typeof t.priority === "number" ? Math.min(3, Math.max(1, Math.round(t.priority))) : 2) as Priority,
         ));
       }
     }
-  } catch {}
+  } catch (e) {
+    console.warn("[Orchestrator] decomposeTask LLM parse failed, using domain defaults:", (e as Error).message);
+  }
 
-  return [createTask("Research", topic, "researcher", 1)];
+  // Fallback: return domain-specific default subtasks
+  return subtasks;
 }
 
 function determineAgentType(taskType: string): AgentName {

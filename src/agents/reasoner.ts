@@ -14,7 +14,7 @@
  */
 
 import { v4 as uuidv4 } from "uuid";
-import { claudeChat } from "./lib/claude.ts";
+import { agentChat } from "./lib/claude.ts";
 import { config } from "../config.ts";
 import { graphQuery } from "../hub/graph.ts";
 import { emitThinking, emitInsight } from "../hub/events.ts";
@@ -192,7 +192,7 @@ Return a JSON array with ALL insights. Format:
 Generate at least 6 insights (one per strategy). Skip a strategy only if genuinely nothing can be found for it.`;
 
   try {
-    const response = await claudeChat(
+    const response = await agentChat(
       [{ role: "user", content: comprehensivePrompt }],
       "You are a Senior Research Analyst. Generate deep, novel insights from research findings. Be specific and cite evidence. Output valid JSON only.",
       config.models.reasoning,
@@ -442,7 +442,7 @@ async function generateKnowledgeGaps(
 
   // Fallback: generate additional gaps
   try {
-    const response = await claudeChat(
+    const response = await agentChat(
       [{
         role: "user",
         content: `Based on these ${findings.length} research findings, identify 5 major knowledge gaps that need future research.

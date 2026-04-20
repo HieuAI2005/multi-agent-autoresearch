@@ -1,11 +1,11 @@
 /**
- * AutoResearch CLI — Main entry point
+ * ORIN CLI — Main entry point
  *
  * Usage:
- *   autoresearch research "RAG optimization"
- *   autoresearch research "LLM fine-tuning" --full --format md
+ *   orin
+ *   orin chat
+ *   autoresearch research "RAG optimization" --format md
  *   autoresearch session list
- *   autoresearch session show <id>
  *   autoresearch kb search "chunking"
  *   autoresearch config show
  */
@@ -14,7 +14,7 @@ import { Command } from "commander";
 import chalk, { type ChalkInstance } from "chalk";
 import ora, { Ora } from "ora";
 import { mkdirSync, writeFileSync, existsSync } from "fs";
-import { resolve, join } from "path";
+import { resolve } from "path";
 import { readFileSync } from "fs";
 
 import { runResearchPipeline } from "../agents/orchestrator.ts";
@@ -25,13 +25,16 @@ import { getPool } from "../hub/db.ts";
 import { listSessions, getSessionDetail } from "./sessions.ts";
 import { formatTerminal, formatMarkdown, formatHTML } from "./formatters.ts";
 import { loadConfig } from "./config.ts";
-import { printLogo, printMiniLogo } from "./logo.ts";
+import { printLogo } from "./logo.ts";
 import { startChat } from "./repl.ts";
 import type { InsightSession } from "../types.ts";
 
 // ─── Load .env manually ───────────────────────────────────────────────────────
 
 loadEnv();
+
+// Keep the CLI landing screen clean from Node deprecation noise.
+process.noDeprecation = true;
 
 function loadEnv() {
   const envPath = resolve(process.cwd(), ".env");
@@ -72,15 +75,24 @@ const program = new Command();
 
 program
   .name(invokedAs === "orin" ? "orin" : "autoresearch")
-  .description("🔬 ORIN — Multi-agent autonomous research engine")
+  .description("ORIN — Multi-agent research engine")
   .version("1.1.0");
+
+program.addHelpText("after", `
+Examples:
+  orin
+  orin chat
+  autoresearch research "RAG optimization" --stream
+  autoresearch session list
+  autoresearch kb search "chunking strategies"
+`);
 
 // ─── Default: run chat REPL ────────────────────────────────────────────────────
 // `orin` (bare) or `index.ts` (direct) → start chat REPL immediately
 // `autoresearch` → show help + all commands
 if (isOrinShort || invokedAs === "index.ts") {
   program.action(async () => {
-    await startChat();
+    await startChat({ compact: false });
   });
 }
 
@@ -91,7 +103,7 @@ program
   .description("Run a research pipeline on a topic")
   .argument("<topic>", "Research topic (use quotes if multi-word)")
   .option("-k, --keywords <words>", "Comma-separated keywords")
-  .option("-f, --full", "Run full pipeline (code + analysis + literature review)", false)
+  .option("-f, --full", "Extended pipeline mode (reserved for future expansion)", false)
   .option("-o, --output <dir>", "Output directory", "./output")
   .option("--format <type>", "Output format: text, json, md, html", "text")
   .option("-v, --verbose", "Verbose output", false)
@@ -184,7 +196,7 @@ configCmd
   .description("Show current configuration")
   .action(() => {
     const cfg = loadConfig();
-    console.log(chalk.blue.bold("\n🔧 AutoResearch CLI Config"));
+    console.log(chalk.blue.bold("\n🔧 ORIN CLI Config"));
     console.log(chalk.gray("─".repeat(50)));
     console.log(`  Provider:     ${cfg.provider}`);
     console.log(`  Model (orch): ${cfg.model.orchestrator}`);
@@ -237,7 +249,7 @@ program
   .alias("i")
   .description("Start the ORIN interactive chat REPL")
   .action(async () => {
-    await startChat();
+    await startChat({ compact: true });
   });
 
 // ─── Command Implementations ───────────────────────────────────────────────────
@@ -307,7 +319,7 @@ async function runResearchWithStreaming(
   },
 ) {
   const base = process.env.API_BASE ?? "http://localhost:3001";
-  console.log(chalk.blue(`\n🔬 ${chalk.bold("AutoResearch")} — Streaming Mode`));
+  console.log(chalk.blue(`\n🔬 ${chalk.bold("ORIN")} — Streaming Mode`));
   console.log(chalk.gray(`   Topic: ${topic}`));
   console.log(chalk.gray(`   API:   ${base}`));
   console.log(chalk.gray("─".repeat(60)));
@@ -833,7 +845,9 @@ async function saveOutput(
 
 // ─── Run ──────────────────────────────────────────────────────────────────────
 
-const showLogo = !process.argv.includes("--no-logo");
+const args = process.argv.slice(2);
+const showLogo = !process.argv.includes("--no-logo")
+  && (isOrinShort || args.includes("research") || args.includes("watch"));
 if (showLogo) printLogo();
 
 program.parseAsync(process.argv).catch((e) => {

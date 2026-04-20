@@ -39,3 +39,6 @@ output/
 *.temp
 
 ghp_*
+
+.codex
+third_party/

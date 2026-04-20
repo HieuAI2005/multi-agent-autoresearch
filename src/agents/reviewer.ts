@@ -10,9 +10,10 @@
  * - Code review
  */
 
-import { claudeChat } from "./lib/claude.ts";
+import { agentChat } from "./lib/claude.ts";
 import { config } from "../config.ts";
 import type { Finding, Insight, InsightSession } from "../types.ts";
+import { mergeDeterministicReview, runDeterministicInsightChecks } from "../evals/insight-validators.ts";
 
 export interface ReviewResult {
   approved: boolean;
@@ -68,7 +69,9 @@ export async function reviewInsights(
     .map((f) => `• [${f.id}] ${f.title}: ${f.summary ?? f.content.slice(0, 150)}`)
     .join("\n");
 
-  const response = await claudeChat(
+  const deterministic = runDeterministicInsightChecks(insights, findings);
+
+  const response = await agentChat(
     [{
       role: "user",
       content: `Review these research insights for quality, accuracy, and completeness.
@@ -122,14 +125,15 @@ Return a JSON object:
     4096,
   );
 
-  return parseReviewResponse(response.content);
+  const llmReview = parseReviewResponse(response.content);
+  return mergeDeterministicReview(llmReview, deterministic);
 }
 
 export async function reviewFinding(
   finding: Finding,
   claims?: string[],
 ): Promise<{ validClaims: Claim[]; issues: Issue[]; overallConfidence: number }> {
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `Review this research finding for accuracy and identify which claims are well-supported.
@@ -196,7 +200,7 @@ export async function reviewCodeQuality(
   code: string,
   language = "python",
 ): Promise<ReviewResult> {
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `Review this ${language} code for correctness, security, performance, and maintainability.
@@ -244,7 +248,7 @@ export async function verifyCitation(
   claim: string,
   finding: Finding,
 ): Promise<{ supported: boolean; confidence: number; explanation: string }> {
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `Verify if this claim is supported by the source finding.

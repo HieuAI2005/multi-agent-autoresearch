@@ -9,7 +9,7 @@
  * - API design
  */
 
-import { claudeChat } from "./lib/claude.ts";
+import { agentChat } from "./lib/claude.ts";
 import { config } from "../config.ts";
 import type { Finding } from "../types.ts";
 
@@ -101,7 +101,7 @@ export async function generateCode(
     .map((f) => `• ${f.title}: ${f.summary ?? f.content.slice(0, 200)}`)
     .join("\n");
 
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: CODE_GENERATION_PROMPT
@@ -123,7 +123,7 @@ export async function reviewCode(
   code: string,
   language = "python",
 ): Promise<{ issues: string[]; suggestions: string[]; score: number }> {
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: CODE_REVIEW_PROMPT
@@ -155,7 +155,7 @@ export async function debugAndFix(
   error: string,
   language = "python",
 ): Promise<{ fixedCode: string; explanation: string }> {
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: CODE_DEBUG_PROMPT

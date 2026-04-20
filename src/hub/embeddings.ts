@@ -9,8 +9,8 @@ import OpenAI from "openai";
 import { config } from "../config.ts";
 
 const openai = new OpenAI({
-  apiKey: config.anthropicApiKey || process.env.OPENAI_API_KEY || "",
-  baseURL: process.env.OPENAI_BASE_URL ?? undefined, // optional proxy
+  apiKey: config.openaiApiKey || process.env.OPENAI_API_KEY || "",
+  baseURL: config.openaiBaseUrl || process.env.OPENAI_BASE_URL || undefined,
 });
 
 // ─── Embedding Generation ───────────────────────────────────────────────────

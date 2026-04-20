@@ -5,7 +5,7 @@ import chalk from "chalk";
 
 export const theme = {
   // Branding
-  brand: chalk.blue("[AutoResearch]"),
+  brand: chalk.blue("[ORIN]"),
   brandBold: chalk.blue.bold,
 
   // Status

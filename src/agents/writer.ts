@@ -9,7 +9,7 @@
  * - Presentation outline
  */
 
-import { claudeChat } from "./lib/claude.ts";
+import { agentChat } from "./lib/claude.ts";
 import { config } from "../config.ts";
 import type { Finding, InsightSession } from "../types.ts";
 
@@ -51,7 +51,7 @@ export async function writeLiteratureReview(
     })
     .join("\n\n");
 
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `Write a comprehensive literature review on the topic: "${topic}"
@@ -114,7 +114,7 @@ export async function writeDeepInsightsReport(
     `**Declining:** ${insights.researchTrends.declining.join(", ") || "N/A"}`,
   ].join("\n");
 
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `Write a Deep Insights Report for research topic: "${topic}"
@@ -160,7 +160,7 @@ export async function writeExecutiveBrief(
 ): Promise<{ brief: string; actionableNextSteps: string[] }> {
   const topInsights = insights.insights.slice(0, 5);
 
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `Write an executive brief (2-3 pages max) for decision-makers on: "${topic}"

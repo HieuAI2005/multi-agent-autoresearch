@@ -9,9 +9,11 @@
  * - Data pipeline design
  */
 
-import { claudeChat } from "./lib/claude.ts";
+import { agentChat } from "./lib/claude.ts";
 import { config } from "../config.ts";
 import type { Finding, Insight } from "../types.ts";
+import { analyzeResearchTemporal, computeTemporalStats } from "./skills/analyst/temporal-analysis.ts";
+import { detectAnomalies } from "./skills/analyst/anomaly-detection.ts";
 
 export interface AnalysisResult {
   summary: string;
@@ -91,7 +93,7 @@ export async function analyzeFindings(
 
   const focusText = focus ? `FOCUS: ${focus}` : "";
 
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: ANALYZE_FINDINGS_PROMPT
@@ -116,7 +118,7 @@ export async function compareApproaches(
     .map((a, i) => `${i + 1}. ${a.name}: ${a.description}\n   Metrics: ${JSON.stringify(a.metrics)}`)
     .join("\n\n");
 
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `So sánh và rank các approaches sau.
@@ -156,7 +158,7 @@ export async function generateBenchmarkReport(
     unit: string;
   }>,
 ): Promise<string> {
-  const response = await claudeChat(
+  const response = await agentChat(
     [{
       role: "user",
       content: `Tạo benchmark comparison report bằng markdown với tables và analysis.
@@ -170,6 +172,76 @@ ${benchmarks.map((b) => `- ${b.name} on ${b.dataset}: ${b.value} ${b.unit} (${b.
   );
 
   return response.content;
+}
+
+// ─── Enhanced Analysis: Temporal + Anomaly Detection ─────────────────────────
+
+export interface EnhancedAnalysisResult extends AnalysisResult {
+  temporal?: {
+    momentumScore: number;
+    noveltyScore: number;
+    risingApproaches: string[];
+    decliningApproaches: string[];
+    yearRange: { min: number; max: number };
+    avgAge: number;
+  };
+  anomalies?: {
+    highSeverity: number;
+    mediumSeverity: number;
+    lowSeverity: number;
+    recommendation: string;
+    summary: string;
+  };
+}
+
+/**
+ * Enhanced analysis: includes statistical + temporal + anomaly detection
+ */
+export async function analyzeFindingsEnhanced(
+  findings: Finding[],
+  insights: Insight[] = [],
+  focus?: string,
+): Promise<EnhancedAnalysisResult> {
+  console.log(`[Analyst] Starting enhanced analysis on ${findings.length} findings...`);
+
+  // ── Statistical analysis (existing) ───────────────────────────────────────
+  const analysis = await analyzeFindings(findings, focus);
+
+  // ── Temporal analysis ─────────────────────────────────────────────────────
+  console.log(`[Analyst] Running temporal analysis...`);
+  const temporal = await analyzeResearchTemporal(findings, insights);
+  const stats = computeTemporalStats(findings);
+
+  console.log(`[Analyst] Temporal: momentum=${(temporal.momentumScore * 100).toFixed(0)}% | avg age=${stats.avgAge}y | rising: ${temporal.risingApproaches.slice(0, 2).map((a: { name: string }) => a.name).join(", ") || "none"}`);
+
+  // ── Anomaly detection ──────────────────────────────────────────────────────
+  console.log(`[Analyst] Running anomaly detection...`);
+  const anomalies = detectAnomalies(findings, insights);
+
+  if (anomalies.highSeverity > 0) {
+    const highAnomalies = anomalies.anomalies.filter((a: { severity: string }) => a.severity === "high");
+    console.warn(`[Analyst] ⚠️ ${anomalies.highSeverity} high-severity anomaly(ies): ${highAnomalies.map((a: { type: string }) => a.type).join(", ")}`);
+  }
+  console.log(`[Analyst] Anomalies: ${anomalies.highSeverity}H/${anomalies.mediumSeverity}M/${anomalies.lowSeverity}L — ${anomalies.recommendation}`);
+
+  return {
+    ...analysis,
+    temporal: {
+      momentumScore: temporal.momentumScore,
+      noveltyScore: temporal.noveltyScore,
+      risingApproaches: temporal.risingApproaches.map((a: { name: string }) => a.name),
+      decliningApproaches: temporal.decliningApproaches.map((a: { name: string }) => a.name),
+      yearRange: stats.yearRange,
+      avgAge: stats.avgAge,
+    },
+    anomalies: {
+      highSeverity: anomalies.highSeverity,
+      mediumSeverity: anomalies.mediumSeverity,
+      lowSeverity: anomalies.lowSeverity,
+      recommendation: anomalies.recommendation,
+      summary: anomalies.summary,
+    },
+  };
 }
 
 function parseAnalysisResponse(content: string, findings: Finding[]): AnalysisResult {

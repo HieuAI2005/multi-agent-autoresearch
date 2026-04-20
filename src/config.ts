@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import type { LLMProvider } from "./llm/types.ts";
 
 // Load .env only for local dev (when not already set by environment)
 const envPath = resolve(process.cwd(), ".env");
@@ -19,10 +20,40 @@ try {
   // .env not found — rely on environment variables directly
 }
 
+function firstConfiguredProvider(): LLMProvider {
+  const preferred = (process.env.AGENT_LLM_PROVIDER ?? process.env.LLM_PROVIDER ?? "").trim().toLowerCase();
+  const explicit = new Set<LLMProvider>([
+    "kyma",
+    "anthropic",
+    "openai",
+    "groq",
+    "ollama",
+    "lmstudio",
+    "vllm",
+    "fireworks",
+    "huggingface",
+  ]);
+
+  if (explicit.has(preferred as LLMProvider)) {
+    return preferred as LLMProvider;
+  }
+
+  if (process.env.KYMA_API_KEY) return "kyma";
+  if (process.env.ANTHROPIC_API_KEY) return "anthropic";
+  if (process.env.OPENAI_API_KEY) return "openai";
+  if (process.env.GROQ_API_KEY) return "groq";
+  if (process.env.FIREWORKS_API_KEY) return "fireworks";
+  if (process.env.HF_TOKEN) return "huggingface";
+  if (process.env.VLLM_BASE_URL) return "vllm";
+  if (process.env.LMSTUDIO_BASE_URL) return "lmstudio";
+  return "ollama";
+}
+
 export const config = {
   // ─── Server ──────────────────────────────────────────────────────────────
   port: parseInt(process.env.PORT ?? "3001", 10),
   nodeEnv: process.env.NODE_ENV ?? "development",
+  agentProvider: firstConfiguredProvider(),
 
   // ─── Kyma AI API (primary — Anthropic-compatible) ─────────────────────
   // Sign up: https://api.kyma.ai

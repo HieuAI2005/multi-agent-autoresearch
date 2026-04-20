@@ -260,5 +260,5 @@ export async function webSearch(
 // ─── Check search availability ─────────────────────────────────────────────────
 
 export function isSearchConfigured(): boolean {
-  return !!(process.env.TAVILY_API_KEY ?? config.kymaApiKey);
+  return !!(process.env.TAVILY_API_KEY || config.kymaApiKey);
 }
